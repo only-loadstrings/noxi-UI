@@ -1,699 +1,869 @@
 --[[
-    NOXI UI
-    LocalScript | Roblox Studio
+    NOXI MOBILE V2
+    Mobile Edition
+    LocalScript
 ]]
 
-local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local UIS = game:GetService("UserInputService")
+local input = game:GetService("UserInputService")
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-
-local old = playerGui:FindFirstChild("NoxiUI")
-
-if old then
-    old:Destroy()
+-- Mobile uniquement
+if not input.TouchEnabled
+    or input.KeyboardEnabled
+    or input.MouseEnabled then
+    return
 end
 
--- Configuration
+local player = game.Players.LocalPlayer
+local parent = player:WaitForChild("PlayerGui")
 
-local animations = true
-local minimized = false
-local selectedTab = "Home"
-local savedText = ""
+if parent:FindFirstChild("NoxiMobile") then
+    return
+end
 
-local colors = {
-    Background = Color3.fromRGB(35, 35, 35),
-    Secondary = Color3.fromRGB(46, 46, 46),
-    Navigation = Color3.fromRGB(66, 66, 66),
-    Selected = Color3.fromRGB(96, 96, 96),
-    White = Color3.fromRGB(255, 255, 255),
-    Muted = Color3.fromRGB(170, 170, 170)
-}
+local TS = game:GetService("TweenService")
 
--- Fonctions
+local rgb = Color3.fromRGB
+local pos = UDim2.fromOffset
+local box = UDim2.new
 
-local function create(class, properties, parent)
-    local object = Instance.new(class)
+-- THEME
 
-    for property, value in pairs(properties) do
-        object[property] = value
+local white = rgb(247,247,250)
+local dim = rgb(177,178,188)
+local dark = rgb(24,24,27)
+local gray = rgb(52,52,57)
+local accent = rgb(180,235,213)
+
+local animate = true
+
+-- FONCTIONS UI
+
+local function make(class, root, size, at, bg, radius)
+    local o = Instance.new(class)
+
+    o.Size = size
+    o.Position = at
+    o.BorderSizePixel = 0
+    o.BackgroundTransparency = bg and 0 or 1
+
+    if bg then
+        o.BackgroundColor3 = bg
     end
 
-    object.Parent = parent
+    if radius then
+        Instance.new("UICorner", o).CornerRadius =
+            UDim.new(0, radius)
+    end
 
-    return object
+    o.Parent = root
+
+    return o
 end
 
-local function corner(object, radius)
-    return create("UICorner", {
-        CornerRadius = UDim.new(0, radius)
-    }, object)
+local function text(root, str, size, at, bg, action)
+    local o = make(
+        action and "TextButton" or "TextLabel",
+        root, size, at, bg, 12
+    )
+
+    o.Text = str
+    o.TextColor3 = white
+    o.Font = Enum.Font.GothamMedium
+    o.TextSize = 14
+
+    if action then
+        o.Activated:Connect(action)
+    end
+
+    return o
 end
 
-local function stroke(object, color, transparency)
-    return create("UIStroke", {
-        Color = color,
-        Thickness = 1,
-        Transparency = transparency or 0
-    }, object)
-end
+-- INTERFACE PRINCIPALE
 
-local function tween(object, properties, duration)
-    if not animations then
-        for property, value in pairs(properties) do
-            object[property] = value
-        end
+local gui = Instance.new("ScreenGui")
+
+gui.Name = "NoxiMobile"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 70
+gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+gui.Parent = parent
+
+local panel = make(
+    "Frame",
+    gui,
+    pos(420,312),
+    box(.5,0,.5,0),
+    rgb(35,35,38),
+    22
+)
+
+panel.AnchorPoint = Vector2.new(.5,.5)
+panel.Active = true
+
+local border = Instance.new("UIStroke",panel)
+border.Color = rgb(73,73,79)
+border.Thickness = 1
+
+local scale = Instance.new("UIScale",panel)
+
+local finger
+local offset
+
+-- RESPONSIVE
+
+local function resize()
+    finger = nil
+    panel.Position = box(.5,0,.5,0)
+
+    local s = gui.AbsoluteSize
+
+    if s.X <= 16 or s.Y <= 12 then
         return
     end
 
-    local animation = TweenService:Create(
-        object,
-        TweenInfo.new(
-            duration or 0.2,
-            Enum.EasingStyle.Quint,
-            Enum.EasingDirection.Out
+    local k = math.clamp(
+        math.min(
+            (s.X-16)/340,
+            (s.Y-12)/260
         ),
-        properties
+        .1,
+        1
     )
 
-    animation:Play()
-    return animation
-end
+    scale.Scale = k
 
-local function label(parent, text, size, position, textSize)
-    return create("TextLabel", {
-        BackgroundTransparency = 1,
-        Size = size,
-        Position = position,
-        Text = text,
-        TextColor3 = colors.White,
-        Font = Enum.Font.GothamBold,
-        TextSize = textSize or 11,
-        BorderSizePixel = 0
-    }, parent)
-end
-
-local function button(parent, text, size, position)
-    return create("TextButton", {
-        BackgroundTransparency = 1,
-        Size = size,
-        Position = position,
-        Text = text,
-        TextColor3 = colors.White,
-        Font = Enum.Font.GothamBold,
-        TextSize = 14,
-        AutoButtonColor = false,
-        BorderSizePixel = 0
-    }, parent)
-end
-
--- ScreenGui
-
-local gui = create("ScreenGui", {
-    Name = "NoxiUI",
-    ResetOnSpawn = false,
-    IgnoreGuiInset = true,
-    DisplayOrder = 100,
-    ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-}, playerGui)
-
--- Fenêtre principale
-
-local main = create("CanvasGroup", {
-    Name = "Main",
-    Size = UDim2.fromOffset(388, 206),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = colors.Background,
-    BorderSizePixel = 0,
-    ClipsDescendants = true,
-    GroupTransparency = 1
-}, gui)
-
-corner(main, 11)
-
-local scale = create("UIScale", {
-    Scale = 1
-}, main)
-
-local function resize()
-    local viewport = workspace.CurrentCamera.ViewportSize
-
-    scale.Scale = math.min(
-        1,
-        (viewport.X - 20) / 388,
-        (viewport.Y - 20) / 206
+    panel.Size = pos(
+        math.min(440,(s.X-16)/k),
+        math.min(324,(s.Y-12)/k)
     )
 end
+
+gui:GetPropertyChangedSignal(
+    "AbsoluteSize"
+):Connect(resize)
 
 resize()
 
-workspace.CurrentCamera:GetPropertyChangedSignal(
-    "ViewportSize"
-):Connect(resize)
-
--- Barre supérieure
-
-local topbar = create("Frame", {
-    Name = "Topbar",
-    Size = UDim2.new(1, 0, 0, 26),
-    BackgroundTransparency = 1,
-    Active = true,
-    ZIndex = 5
-}, main)
-
-local title = label(
-    topbar,
-    "Noxi",
-    UDim2.fromOffset(100, 26),
-    UDim2.fromOffset(9, 0),
-    11
-)
-
-title.TextXAlignment = Enum.TextXAlignment.Left
-
-local minimize = button(
-    topbar,
-    "−",
-    UDim2.fromOffset(16, 24),
-    UDim2.new(1, -36, 0, 0)
-)
-
-minimize.TextSize = 17
-
-local close = button(
-    topbar,
-    "×",
-    UDim2.fromOffset(16, 24),
-    UDim2.new(1, -23, 0, 0)
-)
-
-close.TextSize = 18
-
-close.MouseEnter:Connect(function()
-    tween(close, {
-        TextColor3 = Color3.fromRGB(255, 100, 100)
-    })
-end)
-
-close.MouseLeave:Connect(function()
-    tween(close, {
-        TextColor3 = colors.White
-    })
-end)
-
--- Pages
+-- NAVIGATION
 
 local pages = {}
+local tabs = {}
 
-local function newPage(name)
-    local page = create("Frame", {
-        Name = name,
-        Size = UDim2.new(1, 0, 0, 132),
-        Position = UDim2.fromOffset(0, 26),
-        BackgroundTransparency = 1,
-        Visible = name == "Home"
-    }, main)
+local nav = make(
+    "Frame",
+    panel,
+    pos(300,46),
+    box(.5,-150,1,-57),
+    gray,
+    23
+)
 
-    pages[name] = page
-    return page
+local pill = make(
+    "Frame",
+    nav,
+    pos(96,40),
+    pos(4,3),
+    rgb(82,82,89),
+    20
+)
+
+local function show(i)
+    for n,page in ipairs(pages) do
+        page.Visible = n == i
+        tabs[n].TextColor3 = n == i and white or dim
+    end
+
+    local p = pos(4+(i-1)*98,3)
+
+    TS:Create(
+        pill,
+        TweenInfo.new(
+            animate and .18 or 0,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.Out
+        ),
+        {Position = p}
+    ):Play()
 end
 
-local home = newPage("Home")
-local editor = newPage("Editor")
-local settings = newPage("Settings")
+for i,name in ipairs({
+    "Accueil",
+    "</> Code",
+    "Réglages"
+}) do
+
+    pages[i] = make(
+        "Frame",
+        panel,
+        box(1,-28,1,-108),
+        pos(14,44)
+    )
+
+    tabs[i] = text(
+        nav,
+        name,
+        pos(98,46),
+        pos(3+(i-1)*98,0),
+        nil,
+        function()
+            show(i)
+        end
+    )
+end
+
+local home, editor, settings = table.unpack(pages)
+
+-- TITRE
+
+local title = text(
+    panel,
+    "Noxi",
+    pos(88,44),
+    pos(0,0)
+)
+
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+
+-- DRAG MOBILE
+
+local grip = make(
+    "Frame",
+    panel,
+    box(1,-94,0,44),
+    pos(0,0)
+)
+
+grip.Active = true
+
+grip.InputBegan:Connect(function(t)
+    if t.UserInputType == Enum.UserInputType.Touch
+        and not finger then
+
+        finger = t
+
+        offset = panel.AbsolutePosition
+            + panel.AbsoluteSize/2
+            - Vector2.new(t.Position.X,t.Position.Y)
+    end
+end)
+
+input.TouchMoved:Connect(function(t)
+    if finger ~= t then
+        return
+    end
+
+    local center = Vector2.new(
+        t.Position.X,
+        t.Position.Y
+    ) + offset - gui.AbsolutePosition
+
+    local h = panel.AbsoluteSize/2
+    local m = gui.AbsoluteSize - h
+
+    panel.Position = pos(
+        math.clamp(center.X,h.X,math.max(h.X,m.X)),
+        math.clamp(center.Y,h.Y,math.max(h.Y,m.Y))
+    )
+end)
+
+input.TouchEnded:Connect(function(t)
+    if finger == t then
+        finger = nil
+    end
+end)
+
+-- FLOATING BUTTON
+
+local bubble = text(
+    gui,
+    "N",
+    pos(48,48),
+    box(1,-56,.32,0),
+    accent,
+    function()
+        panel.Visible = true
+    end
+)
+
+bubble.TextColor3 = dark
+bubble.TextSize = 22
+bubble.Font = Enum.Font.GothamBold
+bubble.Visible = false
+
+panel:GetPropertyChangedSignal("Visible"):Connect(function()
+    bubble.Visible = not panel.Visible
+end)
+
+-- MINIMIZE
+
+text(
+    panel,
+    "−",
+    pos(44,44),
+    box(1,-92,0,0),
+    nil,
+    function()
+        panel.Visible = false
+    end
+).TextSize = 23
+
+-- CLOSE
+
+text(
+    panel,
+    "×",
+    pos(44,44),
+    box(1,-48,0,0),
+    nil,
+    function()
+        show(1)
+        panel.Visible = false
+    end
+).TextSize = 23
 
 -- HOME
 
-local avatar = create("ImageLabel", {
-    Name = "ProfilePicture",
-    Size = UDim2.fromOffset(64, 64),
-    Position = UDim2.new(0.5, 0, 0, 7),
-    AnchorPoint = Vector2.new(0.5, 0),
-    BackgroundColor3 = colors.White,
-    BorderSizePixel = 0,
-    ScaleType = Enum.ScaleType.Crop,
-    Image = ""
-}, home)
+local face = make(
+    "ImageLabel",
+    home,
+    pos(82,82),
+    box(.5,-41,.5,-71),
+    gray,
+    41
+)
 
-corner(avatar, 100)
+local avatarStroke = Instance.new("UIStroke",face)
+avatarStroke.Color = accent
+avatarStroke.Thickness = 2
 
 task.spawn(function()
-    for attempt = 1, 5 do
-        local success, image, ready = pcall(function()
-            return Players:GetUserThumbnailAsync(
+    for _ = 1,5 do
+
+        local ok,url,ready = pcall(function()
+            return game.Players:GetUserThumbnailAsync(
                 player.UserId,
                 Enum.ThumbnailType.HeadShot,
                 Enum.ThumbnailSize.Size420x420
             )
         end)
 
-        if success and ready then
-            avatar.Image = image
-            break
+        if ok and ready then
+            face.Image = url
+            return
         end
 
         task.wait(1)
     end
 end)
 
-local welcome = label(
+local hello = text(
     home,
-    "Welcome, " .. player.Name,
-    UDim2.new(1, 0, 0, 20),
-    UDim2.fromOffset(0, 81),
-    11
+    "Welcome, "..player.DisplayName,
+    box(1,0,0,26),
+    box(0,0,.5,22)
 )
+
+hello.Font = Enum.Font.GothamBold
+hello.TextSize = 17
+hello.TextTruncate = Enum.TextTruncate.AtEnd
+
+text(
+    home,
+    "@"..player.Name,
+    box(1,0,0,20),
+    box(0,0,.5,49)
+).TextColor3 = dim
+
+-- INTERPRÉTEUR LOCAL
+
+local function run(source)
+
+    local vars = {
+        name = player.Name,
+        displayName = player.DisplayName,
+        userId = player.UserId
+    }
+
+    local funcs = {
+        ["math.sqrt"] = math.sqrt,
+        ["math.abs"] = math.abs,
+        ["math.floor"] = math.floor,
+        ["math.ceil"] = math.ceil,
+        ["math.round"] = math.round,
+        ["math.min"] = math.min,
+        ["math.max"] = math.max,
+        tostring = tostring
+    }
+
+    local prec = {
+        [".."] = 1,
+        ["+"] = 2,
+        ["-"] = 2,
+        ["*"] = 3,
+        ["/"] = 3,
+        ["%"] = 3
+    }
+
+    local out = {}
+    local line = 0
+    local total = 0
+
+    local function write(str)
+        total += #str
+
+        assert(
+            total <= 4000 and #out < 80,
+            "Console pleine"
+        )
+
+        table.insert(out,str)
+    end
+
+    local function execute()
+
+        assert(#source <= 6000,"Code trop long")
+
+        for s in (source.."\n"):gmatch("([^\n]*)\n") do
+
+            line += 1
+
+            local p = 1
+
+            local function take(pattern)
+
+                p = s:match("^%s*()",p)
+
+                local token,nextPos =
+                    s:match("^("..pattern..")()",p)
+
+                if token then
+                    p = nextPos
+                end
+
+                return token
+            end
+
+            local function expr(min,depth)
+
+                assert(
+                    depth < 28,
+                    "Expression trop complexe"
+                )
+
+                local v
+                local q = take("[\"']")
+
+                if q then
+
+                    local last = s:find(q,p,true)
+
+                    assert(last,"Guillemet manquant")
+
+                    v = s:sub(p,last-1)
+                    p = last+1
+
+                elseif take("%(") then
+
+                    v = expr(1,depth+1)
+                    assert(take("%)"),"Il manque )")
+
+                elseif take("%-") then
+
+                    v = -expr(4,depth+1)
+
+                else
+
+                    v = tonumber(
+                        take("%d+%.%d+")
+                        or take("%d+")
+                    )
+
+                    if not v then
+
+                        local id =
+                            take("math%.[%a_]+")
+                            or take("[%a_][%w_]*")
+
+                        assert(id,"Valeur attendue")
+
+                        if take("%(") then
+
+                            local fn = assert(
+                                funcs[id],
+                                "Fonction inconnue : "..id
+                            )
+
+                            local args = {}
+
+                            repeat
+                                table.insert(
+                                    args,
+                                    expr(1,depth+1)
+                                )
+                            until not take(",")
+
+                            assert(
+                                take("%)"),
+                                "Il manque )"
+                            )
+
+                            v = fn(table.unpack(args))
+
+                        else
+
+                            v = assert(
+                                vars[id],
+                                "Variable inconnue : "..id
+                            )
+
+                        end
+                    end
+                end
+
+                while true do
+
+                    local before = p
+
+                    if take("%-%-") then
+                        p = before
+                        break
+                    end
+
+                    local op =
+                        take("%.%.")
+                        or take("[+%-%*/%%]")
+
+                    if not op or prec[op] < min then
+                        p = before
+                        break
+                    end
+
+                    local b = expr(
+                        prec[op]+1,
+                        depth+1
+                    )
+
+                    if op == "+" then
+                        v += b
+                    elseif op == "-" then
+                        v -= b
+                    elseif op == "*" then
+                        v *= b
+                    elseif op == "/" then
+                        v /= b
+                    elseif op == "%" then
+                        v %= b
+                    else
+                        v = v .. b
+                    end
+
+                    assert(
+                        type(v) ~= "string" or #v <= 4000,
+                        "Texte trop long"
+                    )
+                end
+
+                return v
+            end
+
+            if take("%-%-") or p > #s then
+                continue
+            end
+
+            local isLocal = take("local%s+")
+
+            local id = assert(
+                take("[%a_][%w_]*"),
+                "Instruction attendue"
+            )
+
+            if not isLocal
+                and (id == "print" or id == "warn") then
+
+                assert(take("%("),"Il manque (")
+
+                local items = {}
+
+                if not take("%)") then
+
+                    repeat
+
+                        table.insert(
+                            items,
+                            tostring(expr(1,1))
+                        )
+
+                    until not take(",")
+
+                    assert(take("%)"),"Il manque )")
+                end
+
+                write(
+                    (id == "warn" and "! " or "> ")
+                    .. table.concat(items,"  ")
+                )
+
+            else
+
+                assert(
+                    take("="),
+                    "Utilise print(), warn() ou une variable"
+                )
+
+                vars[id] = expr(1,1)
+            end
+
+            take(";")
+
+            assert(
+                take("%-%-") or p > #s,
+                "Texte inattendu"
+            )
+        end
+    end
+
+    local ok,err = pcall(execute)
+
+    if not ok then
+
+        table.insert(
+            out,
+            "Ligne "..math.max(1,line)
+            .." · "
+            ..tostring(err):gsub("^.-:%d+: ","")
+        )
+
+    elseif #out == 0 then
+
+        return "Terminé. Utilise print() pour afficher une valeur.",true
+
+    end
+
+    return table.concat(out,"\n"),ok
+end
 
 -- EDITOR
 
-local editorFrame = create("Frame", {
-    Size = UDim2.new(1, -32, 0, 96),
-    Position = UDim2.fromOffset(16, 3),
-    BackgroundColor3 = Color3.fromRGB(27, 27, 27),
-    BorderSizePixel = 0
-}, editor)
+local demo = [[print("Salut, " .. displayName)
+local x = 6 * 7
+print("Résultat", x)]]
 
-corner(editorFrame, 8)
-stroke(editorFrame, Color3.fromRGB(65, 65, 65), 0.3)
-
-local scroll = create("ScrollingFrame", {
-    Size = UDim2.new(1, -12, 1, -12),
-    Position = UDim2.fromOffset(6, 6),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    CanvasSize = UDim2.fromOffset(0, 0),
-    AutomaticCanvasSize = Enum.AutomaticSize.XY,
-    ScrollBarThickness = 2,
-    ScrollBarImageColor3 = colors.Selected
-}, editorFrame)
-
-local code = create("TextBox", {
-    Name = "Code",
-    Size = UDim2.new(1, -5, 1, 0),
-    AutomaticSize = Enum.AutomaticSize.XY,
-    BackgroundTransparency = 1,
-    Text = "",
-    PlaceholderText = "-- Write your code here...",
-    PlaceholderColor3 = Color3.fromRGB(120, 120, 120),
-    TextColor3 = Color3.fromRGB(230, 230, 230),
-    Font = Enum.Font.Code,
-    TextSize = 13,
-    MultiLine = true,
-    ClearTextOnFocus = false,
-    TextWrapped = false,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    BorderSizePixel = 0
-}, scroll)
-
-local function smallButton(parent, text, x, width)
-    local b = button(
-        parent,
-        text,
-        UDim2.fromOffset(width, 22),
-        UDim2.fromOffset(x, 105)
-    )
-
-    b.BackgroundTransparency = 0
-    b.BackgroundColor3 = colors.Navigation
-    b.TextSize = 10
-
-    corner(b, 6)
-
-    b.MouseEnter:Connect(function()
-        tween(b, {
-            BackgroundColor3 = colors.Selected
-        })
-    end)
-
-    b.MouseLeave:Connect(function()
-        tween(b, {
-            BackgroundColor3 = colors.Navigation
-        })
-    end)
-
-    return b
-end
-
-local save = smallButton(editor, "Save", 16, 53)
-local load = smallButton(editor, "Load", 75, 53)
-local clear = smallButton(editor, "Clear", 134, 53)
-
-local status = label(
+local scroll = make(
+    "ScrollingFrame",
     editor,
-    "0 chars",
-    UDim2.fromOffset(170, 22),
-    UDim2.fromOffset(201, 105),
-    10
+    box(1,0,1,-51),
+    pos(0,0),
+    dark,
+    12
 )
 
-status.TextColor3 = colors.Muted
-status.TextXAlignment = Enum.TextXAlignment.Right
+scroll.CanvasSize = pos(0,0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.ScrollBarThickness = 3
+scroll.ScrollBarImageColor3 = accent
+scroll.ClipsDescendants = true
+
+local function area(class)
+
+    local a = make(
+        class,
+        scroll,
+        box(1,-22,0,32),
+        pos(11,7)
+    )
+
+    a.AutomaticSize = Enum.AutomaticSize.Y
+    a.TextXAlignment = Enum.TextXAlignment.Left
+    a.TextYAlignment = Enum.TextYAlignment.Top
+    a.Font = Enum.Font.Code
+    a.TextSize = 16
+    a.TextWrapped = true
+    a.TextColor3 = white
+
+    return a
+end
+
+local code = area("TextBox")
+local log = area("TextLabel")
+
+code.ClearTextOnFocus = false
+code.MultiLine = true
+code.Text = demo
+code.PlaceholderText = "print(42)"
+code.PlaceholderColor3 = dim
+
+log.Visible = false
+log.Text = "Aucune exécution."
+
+local function fit()
+
+    local h = math.max(
+        44,
+        scroll.AbsoluteSize.Y/scale.Scale-14
+    )
+
+    code.Size = box(1,-22,0,h)
+    log.Size = box(1,-22,0,h)
+end
+
+scroll:GetPropertyChangedSignal(
+    "AbsoluteSize"
+):Connect(fit)
+
+fit()
+
+local undo
+local toggle
+local clear
+
+-- CONSOLE
+
+local function console(on)
+
+    code:ReleaseFocus()
+
+    code.Visible = not on
+    log.Visible = on
+
+    toggle.Text = on and "Retour" or "Console"
+    clear.Visible = not on
+
+    scroll.CanvasPosition = Vector2.zero
+end
+
+-- EXECUTE
+
+local play = text(
+    editor,
+    "Execute",
+    box(.36,-4,0,44),
+    box(0,0,1,-44),
+    accent,
+    function()
+
+        code:ReleaseFocus()
+
+        local result,ok = run(code.Text)
+
+        log.Text = result
+
+        log.TextColor3 = ok
+            and accent
+            or rgb(255,154,154)
+
+        console(true)
+    end
+)
+
+play.TextColor3 = dark
+play.Font = Enum.Font.GothamBold
+
+-- CONSOLE BUTTON
+
+toggle = text(
+    editor,
+    "Console",
+    box(.33,-4,0,44),
+    box(.36,2,1,-44),
+    gray,
+    function()
+        console(not log.Visible)
+    end
+)
+
+-- CLEAR / UNDO
+
+clear = text(
+    editor,
+    "Effacer",
+    box(.31,-4,0,44),
+    box(.69,4,1,-44),
+    gray,
+    function()
+
+        code:ReleaseFocus()
+
+        if code.Text == "" then
+
+            code.Text = undo or ""
+            undo = nil
+
+        else
+
+            undo = code.Text
+            code.Text = ""
+
+        end
+    end
+)
 
 code:GetPropertyChangedSignal("Text"):Connect(function()
-    status.Text = tostring(utf8.len(code.Text) or #code.Text)
-        .. " chars"
-end)
 
-save.Activated:Connect(function()
-    savedText = code.Text
-    status.Text = "Saved!"
-end)
+    clear.Text = (
+        code.Text == "" and undo
+    ) and "Annuler" or "Effacer"
 
-load.Activated:Connect(function()
-    code.Text = savedText
-    status.Text = "Loaded!"
-end)
-
-clear.Activated:Connect(function()
-    code.Text = ""
 end)
 
 -- SETTINGS
 
-local function toggleSetting(text, y, default, callback)
-    local enabled = default
+local motion
+local font
 
-    local row = create("Frame", {
-        Size = UDim2.new(1, -36, 0, 32),
-        Position = UDim2.fromOffset(18, y),
-        BackgroundColor3 = colors.Secondary,
-        BorderSizePixel = 0
-    }, settings)
+motion = text(
+    settings,
+    "Animations   •   Oui",
+    box(1,0,0,44),
+    box(0,0,.5,-71),
+    gray,
+    function()
 
-    corner(row, 7)
+        animate = not animate
 
-    local textLabel = label(
-        row,
-        text,
-        UDim2.new(1, -65, 1, 0),
-        UDim2.fromOffset(11, 0),
-        11
-    )
-
-    textLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-    local toggle = button(
-        row,
-        "",
-        UDim2.fromOffset(30, 16),
-        UDim2.new(1, -41, 0.5, -8)
-    )
-
-    toggle.BackgroundTransparency = 0
-    corner(toggle, 20)
-
-    local circle = create("Frame", {
-        Size = UDim2.fromOffset(12, 12),
-        BackgroundColor3 = colors.White,
-        BorderSizePixel = 0
-    }, toggle)
-
-    corner(circle, 20)
-
-    local function update()
-        tween(toggle, {
-            BackgroundColor3 = enabled
-                and Color3.fromRGB(125, 125, 125)
-                or Color3.fromRGB(62, 62, 62)
-        })
-
-        tween(circle, {
-            Position = enabled
-                and UDim2.fromOffset(16, 2)
-                or UDim2.fromOffset(2, 2)
-        })
+        motion.Text = "Animations   •   "
+            ..(animate and "Oui" or "Non")
     end
-
-    update()
-
-    toggle.Activated:Connect(function()
-        enabled = not enabled
-        callback(enabled)
-        update()
-    end)
-end
-
-toggleSetting("Animations", 5, true, function(value)
-    animations = value
-end)
-
-toggleSetting("Transparent background", 43, false, function(value)
-    tween(main, {
-        BackgroundTransparency = value and 0.25 or 0
-    })
-end)
-
-toggleSetting("Display name", 81, false, function(value)
-    welcome.Text = "Welcome, "
-        .. (value and player.DisplayName or player.Name)
-end)
-
--- NAVIGATION
-
-local navigation = create("Frame", {
-    Name = "Navigation",
-    Size = UDim2.fromOffset(98, 28),
-    Position = UDim2.new(0.5, 0, 1, -15),
-    AnchorPoint = Vector2.new(0.5, 1),
-    BackgroundColor3 = colors.Navigation,
-    BorderSizePixel = 0
-}, main)
-
-corner(navigation, 50)
-stroke(navigation, Color3.fromRGB(100, 100, 100), 0.35)
-
-local indicator = create("Frame", {
-    Name = "Indicator",
-    Size = UDim2.fromOffset(20, 20),
-    Position = UDim2.fromOffset(11, 4),
-    BackgroundColor3 = colors.Selected,
-    BorderSizePixel = 0,
-    ZIndex = 1
-}, navigation)
-
-corner(indicator, 5)
-
--- Icônes dessinées avec des éléments Roblox
-
-local function line(parent, x1, y1, x2, y2, thickness)
-    local dx = x2 - x1
-    local dy = y2 - y1
-
-    local element = create("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(
-            (x1 + x2) / 2,
-            (y1 + y2) / 2
-        ),
-        Size = UDim2.fromOffset(
-            math.sqrt(dx * dx + dy * dy),
-            thickness or 1.6
-        ),
-        Rotation = math.deg(math.atan2(dy, dx)),
-        BackgroundColor3 = colors.White,
-        BorderSizePixel = 0,
-        ZIndex = 4
-    }, parent)
-
-    corner(element, 3)
-end
-
-local function switchTab(name, x)
-    if selectedTab == name then
-        return
-    end
-
-    selectedTab = name
-
-    tween(indicator, {
-        Position = UDim2.fromOffset(x, 4)
-    }, 0.25)
-
-    for pageName, page in pairs(pages) do
-        page.Visible = pageName == name
-    end
-
-    local page = pages[name]
-
-    page.Position = UDim2.fromOffset(0, 31)
-
-    tween(page, {
-        Position = UDim2.fromOffset(0, 26)
-    }, 0.22)
-end
-
-local function navButton(name, x)
-    local tab = button(
-        navigation,
-        "",
-        UDim2.fromOffset(20, 20),
-        UDim2.fromOffset(x, 4)
-    )
-
-    tab.Name = name
-    tab.ZIndex = 3
-
-    tab.Activated:Connect(function()
-        switchTab(name, x)
-    end)
-
-    return tab
-end
-
--- Icône Home
-
-local homeButton = navButton("Home", 11)
-
-line(homeButton, 4, 9, 10, 4)
-line(homeButton, 10, 4, 16, 9)
-line(homeButton, 4, 9, 4, 16)
-line(homeButton, 16, 9, 16, 16)
-line(homeButton, 4, 16, 8, 16)
-line(homeButton, 12, 16, 16, 16)
-line(homeButton, 8, 16, 8, 11)
-line(homeButton, 8, 11, 12, 11)
-line(homeButton, 12, 11, 12, 16)
-
--- Icône Editor </>
-
-local editorButton = navButton("Editor", 39)
-
-line(editorButton, 6, 6, 2, 10, 2)
-line(editorButton, 2, 10, 6, 14, 2)
-line(editorButton, 12, 3, 8, 17, 2)
-line(editorButton, 14, 6, 18, 10, 2)
-line(editorButton, 18, 10, 14, 14, 2)
-
--- Icône Settings
-
-local settingsButton = navButton("Settings", 67)
-
-local gear = label(
-    settingsButton,
-    "⚙",
-    UDim2.fromScale(1, 1),
-    UDim2.fromOffset(0, 0),
-    17
 )
 
-gear.Font = Enum.Font.SourceSans
-gear.ZIndex = 4
+font = text(
+    settings,
+    "Police du code   •   16",
+    box(1,0,0,44),
+    box(0,0,.5,-22),
+    gray,
+    function()
 
--- DÉPLACEMENT PC / MOBILE
+        local size = code.TextSize == 20
+            and 14
+            or code.TextSize+2
 
-local dragging = false
-local dragStart
-local startPosition
-local dragTouch
+        code.TextSize = size
+        log.TextSize = size
 
-topbar.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        dragging = true
-        dragStart = input.Position
-        startPosition = main.Position
-        dragTouch = input
-
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-                dragTouch = nil
-            end
-        end)
+        font.Text = "Police du code   •   "..size
     end
-end)
+)
 
-UIS.InputChanged:Connect(function(input)
-    if not dragging then
-        return
+text(
+    settings,
+    "Insérer la démo",
+    box(1,0,0,44),
+    box(0,0,.5,27),
+    gray,
+    function()
+
+        code.Text = code.Text == ""
+            and demo
+            or code.Text.."\n"..demo
+
+        console(false)
+        show(2)
     end
+)
 
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input == dragTouch then
+-- INITIALISATION
 
-        local delta = input.Position - dragStart
+show(1)
 
-        main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
-        )
-    end
-end)
-
--- MINIMIZE
-
-minimize.Activated:Connect(function()
-    minimized = not minimized
-
-    if minimized then
-        minimize.Text = "+"
-        navigation.Visible = false
-        pages[selectedTab].Visible = false
-
-        tween(main, {
-            Size = UDim2.fromOffset(388, 26)
-        }, 0.25)
-    else
-        minimize.Text = "−"
-
-        tween(main, {
-            Size = UDim2.fromOffset(388, 206)
-        }, 0.25)
-
-        navigation.Visible = true
-        pages[selectedTab].Visible = true
-    end
-end)
-
--- FERMETURE / RÉOUVERTURE
-
-local opened = true
-
-local function setOpen(value)
-    opened = value
-
-    if value then
-        main.Visible = true
-
-        tween(main, {
-            GroupTransparency = 0
-        }, 0.2)
-    else
-        tween(main, {
-            GroupTransparency = 1
-        }, 0.2)
-
-        task.delay(animations and 0.2 or 0, function()
-            if not opened then
-                main.Visible = false
-            end
-        end)
-    end
-end
-
-close.Activated:Connect(function()
-    setOpen(false)
-end)
-
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then
-        return
-    end
-
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        setOpen(not opened)
-    end
-end)
-
--- Animation d'ouverture
-
-tween(main, {
-    GroupTransparency = 0
-}, 0.35)
+print("Noxi Mobile V2 loaded successfully!")
